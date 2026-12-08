@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Boiling point of water at different altitudes</title>
+<meta name="claude:search" content="Interactive science simulation for school chemistry. Slide the altitude or pick a place such as Surat, Shimla, Leh or Kibber, heat a beaker of water, and read the boiling point. Students record readings in a table. Looks like a lab bench with a beaker, thermometer and burner.">
+<style>
+:root{--bg:#f6f4ef;--panel:#ffffff;--fg:#1f2a30;--muted:#5d6b73;--line:#d5d9d6;--accent:#0f6e8c;--hot:#d9542b;--water:rgba(59,139,212,.35);--ok:#2f7d4f;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#151b1f;--panel:#1e272c;--fg:#e8eef0;--muted:#9aaab2;--line:#34434a;--accent:#59b7d6;--hot:#ff8a5c;--water:rgba(90,160,230,.4);--ok:#6fcf97;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#151b1f;--panel:#1e272c;--fg:#e8eef0;--muted:#9aaab2;--line:#34434a;--accent:#59b7d6;--hot:#ff8a5c;--water:rgba(90,160,230,.4);--ok:#6fcf97;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:1.35rem;margin:0 0 4px}
+p.sub{margin:0 0 14px;color:var(--muted)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+canvas{width:100%;height:auto;display:block}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+button{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.on{border-color:var(--accent);background:var(--accent);color:var(--panel)}
+button.go{background:var(--hot);border-color:var(--hot);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input[type=range]{width:100%}
+label{display:block;font-weight:600;margin-bottom:4px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.stat{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.stat span{display:block;font-size:.8rem;color:var(--muted)}
+.stat b{font-size:1.25rem}
+#status{font-weight:600}
+.boil{color:var(--ok)}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:360px}
+th,td{border:1px solid var(--line);padding:6px 10px;text-align:left}
+th{background:var(--bg)}
+</style>
+</head>
+<body>
+<main>
+<h1>Boiling point of water at different altitudes</h1>
+<p class="sub">Slide the altitude, press Heat, wait until the water boils, then record the boiling point.</p>
+
+<div class="card">
+<canvas id="c" width="560" height="360" role="img" aria-label="Beaker of water on a tripod with a thermometer and burner"></canvas>
+<div class="stats" aria-live="polite">
+<div class="stat"><span>Place</span><b id="place">Surat</b></div>
+<div class="stat"><span>Altitude</span><b id="altv">15 m</b></div>
+<div class="stat"><span>Air pressure</span><b id="pres">101 kPa</b></div>
+<div class="stat"><span>Water temperature</span><b id="temp">25.0 °C</b></div>
+</div>
+<p id="status" style="margin:10px 0 0">Ready. Press Heat.</p>
+</div>
+
+<div class="card">
+<label for="alt">Altitude (metres above sea level)</label>
+<input id="alt" type="range" min="0" max="5500" step="50" value="0">
+<div class="row" id="places"></div>
+<div class="row">
+<button class="go" id="heat">Heat</button>
+<button id="reset">Reset water</button>
+<button id="rec" disabled>Record boiling point</button>
+</div>
+</div>
+
+<div class="card">
+<label>Your data table</label>
+<div class="wrap"><table>
+<thead><tr><th>Location</th><th>Altitude (m)</th><th>Boiling point (°C)</th></tr></thead>
+<tbody id="rows"><tr><td colspan="3" style="color:var(--muted)">No readings yet.</td></tr></tbody>
+</table></div>
+<div class="row"><button id="clear">Clear table</button></div>
+</div>
+</main>
+<script>
+var PLACES=[["Surat",15],["Shimla",2200],["Leh",3500],["Kibber (Spiti)",4200]];
+var S={alt:0,temp:25,heating:false,boiling:false,bubbles:[],last:0};
+var $=function(i){return document.getElementById(i)};
+var cv=$('c'),cx=cv.getContext('2d');
+
+function pressure(h){return 101.325*Math.pow(1-2.25577e-5*h,5.25588)}
+function bp(h){var mm=pressure(h)*7.50062;return 1730.63/(8.07131-Math.log10(mm))-233.426}
+function nearest(h){for(var i=0;i<PLACES.length;i++){if(Math.abs(PLACES[i][1]-h)<=100)return PLACES[i][0]}return null}
+function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
+
+function buildPlaces(){
+  var box=$('places');box.innerHTML='';
+  PLACES.forEach(function(p){
+    var b=document.createElement('button');b.textContent=p[0]+' ('+p[1].toLocaleString('en-IN')+' m)';
+    b.onclick=function(){setAlt(p[1])};b.dataset.alt=p[1];box.appendChild(b);
+  });
+}
+function setAlt(h){
+  S.alt=+h;$('alt').value=h;resetWater();updateText();
+}
+function resetWater(){
+  S.temp=25;S.heating=false;S.boiling=false;S.bubbles=[];
+  $('heat').textContent='Heat';$('rec').disabled=true;
+  $('status').className='';$('status').textContent='Ready. Press Heat.';
+}
+function updateText(){
+  var n=nearest(S.alt);
+  $('place').textContent=n||'Custom location';
+  $('altv').textContent=S.alt.toLocaleString('en-IN')+' m';
+  $('pres').textContent=pressure(S.alt).toFixed(0)+' kPa';
+  $('temp').textContent=S.temp.toFixed(1)+' °C';
+  Array.prototype.forEach.call($('places').children,function(b){b.className=(Math.abs(+b.dataset.alt-S.alt)<=100)?'on':''});
+}
+
+$('alt').oninput=function(){setAlt(this.value)};
+$('reset').onclick=function(){resetWater();updateText()};
+$('heat').onclick=function(){
+  if(S.boiling)return;
+  S.heating=!S.heating;
+  this.textContent=S.heating?'Pause heating':'Heat';
+  $('status').textContent=S.heating?'Heating…':'Heating paused.';
+};
+$('rec').onclick=function(){
+  var tb=$('rows');
+  if(tb.children.length===1&&tb.children[0].children.length===1)tb.innerHTML='';
+  var tr=document.createElement('tr');
+  [nearest(S.alt)||'Custom',S.alt.toLocaleString('en-IN'),bp(S.alt).toFixed(1)].forEach(function(t){
+    var td=document.createElement('td');td.textContent=t;tr.appendChild(td);
+  });
+  tb.appendChild(tr);
+};
+$('clear').onclick=function(){$('rows').innerHTML='<tr><td colspan="3" style="color:var(--muted)">No readings yet.</td></tr>'};
+
+function draw(){
+  var fg=css('--fg'),line=css('--muted'),water=css('--water'),hot=css('--hot');
+  cx.clearRect(0,0,560,360);
+  cx.lineWidth=2;cx.strokeStyle=fg;cx.fillStyle=fg;
+  cx.beginPath();cx.moveTo(60,340);cx.lineTo(500,340);cx.lineWidth=1;cx.stroke();cx.lineWidth=2;
+  cx.beginPath();cx.moveTo(190,274);cx.lineTo(165,340);cx.moveTo(370,274);cx.lineTo(395,340);cx.stroke();
+  cx.fillStyle=line;cx.fillRect(175,268,210,6);
+  cx.fillStyle=fg;cx.globalAlpha=.55;cx.fillRect(260,318,40,22);cx.fillRect(272,300,16,18);cx.globalAlpha=1;
+  if(S.heating||S.boiling){
+    var f=1+Math.sin(Date.now()/90)*.08;
+    cx.fillStyle='#F2A623';cx.beginPath();cx.moveTo(280,300-34*f);cx.quadraticCurveTo(262,288,267,300);cx.lineTo(293,300);cx.quadraticCurveTo(298,288,280,300-34*f);cx.fill();
+  }
+  cx.fillStyle=water;cx.fillRect(201,175,158,94);
+  cx.strokeStyle=fg;cx.lineWidth=2;cx.beginPath();cx.moveTo(200,130);cx.lineTo(200,270);cx.lineTo(360,270);cx.lineTo(360,130);cx.stroke();
+  cx.lineWidth=1.5;
+  S.bubbles.forEach(function(b){cx.beginPath();cx.arc(b.x,b.y,b.r,0,6.283);cx.stroke()});
+  cx.fillStyle=css('--panel');cx.strokeStyle=fg;cx.lineWidth=1.5;cx.fillRect(275,40,10,200);cx.strokeRect(275,40,10,200);
+  var top=235-(S.temp/110)*175;
+  cx.fillStyle='#E24B4A';cx.fillRect(278,top,4,240-top);
+  cx.beginPath();cx.arc(280,244,8,0,6.283);cx.fill();cx.strokeStyle=fg;cx.stroke();
+  cx.fillStyle=line;cx.font='12px system-ui,sans-serif';
+  cx.fillText('100 °C',292,235-(100/110)*175+4);cx.fillText('0 °C',292,239);
+  cx.strokeStyle=line;cx.lineWidth=1;
+  [0,100].forEach(function(t){var y=235-(t/110)*175;cx.beginPath();cx.moveTo(285,y);cx.lineTo(290,y);cx.stroke()});
+}
+
+function tick(now){
+  var dt=Math.min((now-S.last)/1000,.1);S.last=now;
+  var target=bp(S.alt);
+  if(S.heating&&!S.boiling){
+    S.temp=Math.min(target,S.temp+13*dt);
+    if(S.temp>=target-.001){S.temp=target;S.boiling=true;S.heating=false;
+      $('heat').textContent='Boiling';$('rec').disabled=false;
+      $('status').className='boil';$('status').textContent='The water is boiling at '+target.toFixed(1)+' °C. Record this reading.';}
+    $('temp').textContent=S.temp.toFixed(1)+' °C';
+  }
+  var rate=S.boiling?6:(S.heating&&S.temp>target-20?(S.temp-(target-20))/20*2:0);
+  if(Math.random()<rate*dt*6){S.bubbles.push({x:210+Math.random()*140,y:262,r:2+Math.random()*3,v:50+Math.random()*50})}
+  S.bubbles=S.bubbles.filter(function(b){b.y-=b.v*dt;return b.y>176});
+  draw();requestAnimationFrame(tick);
+}
+buildPlaces();setAlt(15);$('alt').value=15;
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
